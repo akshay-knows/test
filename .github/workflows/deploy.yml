@@ -3,12 +3,11 @@ name: Java CI with Docker
 on:
   push:
     branches:
-      - main:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout GitHub repository
         uses: actions/checkout@v4
