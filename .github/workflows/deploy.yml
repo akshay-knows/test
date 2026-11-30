@@ -1,9 +1,11 @@
+
 name: Java CI with Docker
 
 on:
   push:
     branches:
       - main
+
 env:
   AWS_REGION: ap-south-1
   ECR_REPOSITORY: akshay/helloapp
@@ -12,6 +14,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout GitHub repository
         uses: actions/checkout@v4
@@ -30,7 +33,7 @@ jobs:
         run: mvn sonar:sonar -Dsonar.token=${{ secrets.SONAR_TOKEN }}
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v1
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -38,38 +41,32 @@ jobs:
 
       - name: Login to Amazon ECR
         id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v1
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build, tag, and push image to Amazon ECR
-        id: build-image
+      - name: Build and push Docker image to ECR
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: latest
-        run:
-          # Build a docker container and
-          # push it to ECR
+        run: |
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
-          - name: Deploy to EC2
-              uses: appleboy/ssh-action@v0.1.10
-              with:
-                host: ${{ secrets.EC2_HOST }}              # public IP/DNS of EC2
-                username: ec2-user                         # or ubuntu, depending on AMI
-                key: ${{ secrets.EC2_SSH_KEY }}            # your private key (.pem content)
-                script: |
-                  aws ecr get-login-password --region ${{ env.AWS_REGION }} \
-                    | docker login --username AWS --password-stdin ${{ steps.login-ecr.outputs.registry }}
-          
-                  # Pull latest image
-                  docker pull ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
-          
-                  # Stop old container (if running)
-                  docker stop ${{ env.CONTAINER_NAME }} || true
-                  docker rm ${{ env.CONTAINER_NAME }} || true
-          
-                  # Run new container
-                  docker run -d \
-                  -p 80:8080 \
-                  --name ${{ env.CONTAINER_NAME }} \
-                  ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ec2-user
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ steps.login-ecr.outputs.registry }}
+
+            docker pull ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+
+            docker stop ${{ env.CONTAINER_NAME }} || true
+            docker rm ${{ env.CONTAINER_NAME }} || true
+
+            docker run -d \
+              -p 80:8080 \
+              --name ${{ env.CONTAINER_NAME }} \
+              ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
